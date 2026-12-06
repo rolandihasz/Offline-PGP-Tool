@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file: 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' file: 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none';">
+  <title>Offline OpenPGP Workbench — Browser-Only Encryption &amp; Decryption</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <div class="brand-mark" aria-hidden="true">PGP</div>
+      <div>
+        <h1>Offline OpenPGP Workbench</h1>
+        <p class="brand-sub">100% browser-only cryptography · zero servers · zero network access</p>
+      </div>
+    </div>
+
+    <div class="topbar-meta">
+      <div class="env-pills" aria-label="Security environment status">
+        <span id="status-openpgp" class="env-pill">Checking OpenPGP.js...</span>
+        <span id="status-webcrypto" class="env-pill">Checking WebCrypto...</span>
+        <span class="env-pill env-ok">Network Blocked (CSP)</span>
+        <span class="env-pill env-ok">RAM-Only</span>
+      </div>
+      <div class="topbar-actions">
+        <button id="btn-theme-toggle" type="button" class="btn btn-ghost btn-sm">Light Theme</button>
+        <button id="btn-wipe-all" type="button" class="btn btn-danger btn-sm">Wipe All Memory</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Left Column: Keyring Workbench -->
+    <aside class="keyring-col" aria-label="Keyring workbench">
+      <div class="col-header">
+        <h2>Keyring (In-Memory Only)</h2>
+        <button id="btn-demo-keypair" type="button" class="btn btn-secondary btn-sm" title="Generate a temporary Curve25519 keypair to try encrypting and decrypting immediately">
+          Quick Demo Keypair
+        </button>
+      </div>
+
+      <!-- Your Private Key Card -->
+      <section class="card" aria-labelledby="heading-private-key">
+        <div class="card-head">
+          <div>
+            <h3 id="heading-private-key">Your Private Key</h3>
+            <p class="card-desc">
+              Paste your <code>PRIVATE KEY BLOCK</code> to <strong>decrypt</strong>, <strong>sign</strong>, or <strong>encrypt to yourself</strong> (its public half is extracted automatically).
+            </p>
+          </div>
+          <div class="btn-row">
+            <input id="private-key-file" type="file" accept=".asc,.pgp,.gpg,.key,.txt" class="hidden" aria-label="Load private key file">
+            <button id="btn-load-private-file" type="button" class="btn btn-ghost btn-xs">Load File</button>
+            <button id="btn-clear-private-key" type="button" class="btn btn-ghost btn-xs">Clear</button>
+          </div>
+        </div>
+
+        <label class="sr-only" for="private-key-input">Armored OpenPGP Private Key</label>
+        <textarea
+          id="private-key-input"
+          class="code-area code-area-key"
+          spellcheck="false"
+          autocomplete="off"
+          placeholder="-----BEGIN PGP PRIVATE KEY BLOCK-----&#10;Paste your armored private key here...&#10;-----END PGP PRIVATE KEY BLOCK-----"
+        ></textarea>
+
+        <div class="passphrase-row">
+          <label for="private-key-passphrase" class="field-label">Private Key Passphrase (leave empty if unprotected)</label>
+          <div class="input-group">
+            <input
+              id="private-key-passphrase"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Enter passphrase to unlock for decrypt / sign..."
+            >
+            <button id="btn-toggle-passphrase" type="button" class="btn btn-ghost btn-sm" aria-pressed="false">Show</button>
+            <button id="btn-unlock-private-key" type="button" class="btn btn-secondary btn-sm" disabled>Test Unlock</button>
+          </div>
+        </div>
+
+        <div id="private-key-status" class="status-banner hidden" role="status" aria-live="polite"></div>
+        <div id="private-key-meta" class="key-meta-stack hidden"></div>
+
+        <div class="card-footer-actions">
+          <button id="btn-copy-my-public" type="button" class="btn btn-ghost btn-sm" disabled>Copy My Public Key</button>
+          <button id="btn-download-my-public" type="button" class="btn btn-ghost btn-sm" disabled>Download Public Key (.asc)</button>
+        </div>
+      </section>
+
+      <!-- Recipient / Peer Public Key(s) Card -->
+      <section class="card" aria-labelledby="heading-public-key">
+        <div class="card-head">
+          <div>
+            <h3 id="heading-public-key">Recipient / Sender Public Key(s)</h3>
+            <p class="card-desc">
+              Optional. Paste one or more <code>PUBLIC KEY BLOCK</code> entries to encrypt to others or verify incoming signatures.
+            </p>
+          </div>
+          <div class="btn-row">
+            <input id="public-key-file" type="file" accept=".asc,.pgp,.gpg,.pub,.txt" class="hidden" aria-label="Load public key file">
+            <button id="btn-load-public-file" type="button" class="btn btn-ghost btn-xs">Load File</button>
+            <button id="btn-clear-public-key" type="button" class="btn btn-ghost btn-xs">Clear</button>
+          </div>
+        </div>
+
+        <label class="sr-only" for="public-key-input">Armored OpenPGP Public Keys</label>
+        <textarea
+          id="public-key-input"
+          class="code-area code-area-key"
+          spellcheck="false"
+          autocomplete="off"
+          placeholder="-----BEGIN PGP PUBLIC KEY BLOCK-----&#10;Paste one or more recipient/sender public keys here...&#10;-----END PGP PUBLIC KEY BLOCK-----"
+        ></textarea>
+
+        <div id="public-key-status" class="status-banner hidden" role="status" aria-live="polite"></div>
+        <div id="public-key-list" class="key-meta-stack hidden"></div>
+      </section>
+    </aside>
+
+    <!-- Right Column: Operations Workbench -->
+    <section class="ops-col" aria-label="Cryptographic operations">
+      <nav class="tabs" role="tablist" aria-label="PGP operation modes">
+        <button id="tab-btn-encrypt" type="button" class="tab-btn active" role="tab" aria-selected="true" aria-controls="panel-encrypt">
+          Encrypt Message
+        </button>
+        <button id="tab-btn-decrypt" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-decrypt">
+          Decrypt Message
+        </button>
+        <button id="tab-btn-signverify" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-signverify">
+          Sign &amp; Verify
+        </button>
+        <button id="tab-btn-keygen" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-keygen">
+          Generate Keys
+        </button>
+      </nav>
+
+      <!-- TAB 1: ENCRYPT -->
+      <div id="panel-encrypt" class="card tab-panel" role="tabpanel" aria-labelledby="tab-btn-encrypt">
+        <div class="panel-section">
+          <div class="field-header">
+            <label for="encrypt-input" class="field-label">Plaintext Message</label>
+            <div class="field-tools">
+              <span id="encrypt-char-count" class="muted-meta">0 chars · 0 bytes</span>
+              <input id="encrypt-file-input" type="file" accept=".txt,.md,.json,.csv,.log,.xml,.asc" class="hidden" aria-label="Load plaintext file">
+              <button id="btn-load-encrypt-file" type="button" class="btn btn-ghost btn-xs">Load Text File</button>
+              <button id="btn-clear-encrypt-input" type="button" class="btn btn-ghost btn-xs">Clear</button>
+            </div>
+          </div>
+          <textarea
+            id="encrypt-input"
+            class="text-area"
+            rows="6"
+            placeholder="Type or paste the message you want to encrypt... (Press Ctrl+Enter to encrypt)"
+          ></textarea>
+        </div>
+
+        <div class="options-box">
+          <div class="options-grid">
+            <label class="check-option">
+              <input id="opt-encrypt-self" type="checkbox">
+              <span><strong>Encrypt to My Key</strong> (uses public half of your pasted Private Key)</span>
+            </label>
+            <label class="check-option">
+              <input id="opt-encrypt-recipients" type="checkbox">
+              <span><strong>Encrypt to Recipient Public Key(s)</strong></span>
+            </label>
+            <label class="check-option">
+              <input id="opt-encrypt-sign" type="checkbox">
+              <span><strong>Sign message with My Private Key</strong> (proves authorship; requires passphrase if key is locked)</span>
+            </label>
+          </div>
+          <p id="encrypt-target-hint" class="hint-line"></p>
+
+          <details class="optional-drawer">
+            <summary>Optional: Symmetric Password Encryption (AES-256, works with or without PGP keys)</summary>
+            <div class="input-group drawer-body">
+              <label class="sr-only" for="encrypt-sym-password">Symmetric encryption password</label>
+              <input
+                id="encrypt-sym-password"
+                type="password"
+                autocomplete="off"
+                placeholder="Optional password for symmetric PGP encryption..."
+              >
+              <button id="btn-toggle-encrypt-sym" type="button" class="btn btn-ghost btn-sm" aria-pressed="false">Show</button>
+            </div>
+          </details>
+        </div>
+
+        <div class="action-bar">
+          <button id="btn-encrypt-run" type="button" class="btn btn-primary">Encrypt Message</button>
+          <span class="shortcut-hint">Shortcut: Ctrl+Enter</span>
+        </div>
+
+        <div id="encrypt-status" class="status-banner hidden" role="status" aria-live="polite"></div>
+
+        <div class="panel-section">
+          <div class="field-header">
+            <label for="encrypt-output" class="field-label">Encrypted OpenPGP Output</label>
+            <div class="field-tools">
+              <button id="btn-copy-encrypt-output" type="button" class="btn btn-secondary btn-xs">Copy PGP Message</button>
+              <button id="btn-download-encrypt-output" type="button" class="btn btn-ghost btn-xs">Download .asc</button>
+              <button id="btn-send-to-decrypt" type="button" class="btn btn-accent btn-xs">Send to Decrypt &rarr;</button>
+              <button id="btn-clear-encrypt-output" type="button" class="btn btn-ghost btn-xs">Clear</button>
+            </div>
+          </div>
+          <textarea
+            id="encrypt-output"
+            class="code-area"
+            rows="9"
+            readonly
+            spellcheck="false"
+            placeholder="-----BEGIN PGP MESSAGE----- will appear here..."
+          ></textarea>
+        </div>
+      </div>
+
+      <!-- TAB 2: DECRYPT -->
+      <div id="panel-decrypt" class="card tab-panel hidden" role="tabpanel" aria-labelledby="tab-btn-decrypt">
+        <div class="panel-section">
+          <div class="field-header">
+            <label for="decrypt-input" class="field-label">Encrypted OpenPGP Message</label>
+            <div class="field-tools">
+              <input id="decrypt-file-input" type="file" accept=".asc,.pgp,.gpg,.txt" class="hidden" aria-label="Load encrypted PGP file">
+              <button id="btn-load-decrypt-file" type="button" class="btn btn-ghost btn-xs">Load .asc / .gpg File</button>
+              <button id="btn-clear-decrypt-input" type="button" class="btn btn-ghost btn-xs">Clear</button>
+            </div>
+          </div>
+          <div id="decrypt-binary-badge" class="status-banner status-info hidden"></div>
+          <textarea
+            id="decrypt-input"
+            class="code-area"
+            rows="8"
+            spellcheck="false"
+            placeholder="-----BEGIN PGP MESSAGE-----&#10;Paste encrypted armored PGP message here (or load a binary .gpg/.pgp file)...&#10;-----END PGP MESSAGE-----"
+          ></textarea>
+        </div>
+
+        <details class="optional-drawer">
+          <summary>Optional: Decrypt Symmetric Password-Encrypted Message</summary>
+          <div class="input-group drawer-body">
+            <label class="sr-only" for="decrypt-sym-password">Symmetric decryption password</label>
+            <input
+              id="decrypt-sym-password"
+              type="password"
+              autocomplete="off"
+              placeholder="Enter password only if the message was symmetrically encrypted..."
+            >
+            <button id="btn-toggle-decrypt-sym" type="button" class="btn btn-ghost btn-sm" aria-pressed="false">Show</button>
+          </div>
+        </details>
+
+        <div class="action-bar">
+          <button id="btn-decrypt-run" type="button" class="btn btn-primary">Decrypt Message</button>
+          <span class="shortcut-hint">Uses Your Private Key (+ passphrase) from the left panel · Ctrl+Enter</span>
+        </div>
+
+        <div id="decrypt-status" class="status-banner hidden" role="status" aria-live="polite"></div>
+        <div id="decrypt-sig-banner" class="sig-banner hidden" role="status" aria-live="polite"></div>
+
+        <div class="panel-section">
+          <div class="field-header">
+            <label for="decrypt-output" class="field-label">Decrypted Plaintext</label>
+            <div class="field-tools">
+              <button id="btn-copy-decrypt-output" type="button" class="btn btn-secondary btn-xs">Copy Plaintext</button>
+              <button id="btn-download-decrypt-output" type="button" class="btn btn-ghost btn-xs">Download .txt</button>
+              <button id="btn-clear-decrypt-output" type="button" class="btn btn-ghost btn-xs">Clear</button>
+            </div>
+          </div>
+          <textarea
+            id="decrypt-output"
+            class="text-area"
+            rows="7"
+            readonly
+            placeholder="Decrypted message will appear here..."
+          ></textarea>
+        </div>
+      </div>
+
+      <!-- TAB 3: SIGN & VERIFY -->
+      <div id="panel-signverify" class="card tab-panel hidden" role="tabpanel" aria-labelledby="tab-btn-signverify">
+        <div class="split-sections">
+          <div class="panel-section">
+            <div class="field-header">
+              <label for="sign-input" class="field-label">1. Cleartext Sign (with Your Private Key)</label>
+              <button id="btn-clear-sign" type="button" class="btn btn-ghost btn-xs">Clear</button>
+            </div>
+            <textarea
+              id="sign-input"
+              class="text-area"
+              rows="4"
+              placeholder="Enter plaintext to produce a -----BEGIN PGP SIGNED MESSAGE----- block..."
+            ></textarea>
+            <div class="action-bar">
+              <button id="btn-sign-run" type="button" class="btn btn-primary btn-sm">Sign Message</button>
+              <button id="btn-copy-sign-output" type="button" class="btn btn-secondary btn-sm">Copy Signed Block</button>
+              <button id="btn-send-to-verify" type="button" class="btn btn-accent btn-sm">Send to Verify &darr;</button>
+            </div>
+            <div id="sign-status" class="status-banner hidden" role="status" aria-live="polite"></div>
+            <label class="sr-only" for="sign-output">Signed cleartext output</label>
+            <textarea
+              id="sign-output"
+              class="code-area"
+              rows="6"
+              readonly
+              spellcheck="false"
+              placeholder="-----BEGIN PGP SIGNED MESSAGE----- will appear here..."
+            ></textarea>
+          </div>
+
+          <hr class="divider">
+
+          <div class="panel-section">
+            <div class="field-header">
+              <label for="verify-input" class="field-label">2. Verify Cleartext Signature (against Loaded Keys)</label>
+              <button id="btn-clear-verify" type="button" class="btn btn-ghost btn-xs">Clear</button>
+            </div>
+            <textarea
+              id="verify-input"
+              class="code-area"
+              rows="6"
+              spellcheck="false"
+              placeholder="Paste a -----BEGIN PGP SIGNED MESSAGE----- ... -----END PGP SIGNATURE----- block..."
+            ></textarea>
+            <div class="action-bar">
+              <button id="btn-verify-run" type="button" class="btn btn-primary btn-sm">Verify Signature</button>
+            </div>
+            <div id="verify-status" class="status-banner hidden" role="status" aria-live="polite"></div>
+            <div id="verify-sig-banner" class="sig-banner hidden" role="status" aria-live="polite"></div>
+            <label for="verify-output" class="field-label">Verified Plaintext Body</label>
+            <textarea
+              id="verify-output"
+              class="text-area"
+              rows="4"
+              readonly
+              placeholder="Verified message body will appear here..."
+            ></textarea>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 4: GENERATE KEYS -->
+      <div id="panel-keygen" class="card tab-panel hidden" role="tabpanel" aria-labelledby="tab-btn-keygen">
+        <div class="keygen-intro">
+          <h3>Generate a New OpenPGP Keypair Offline</h3>
+          <p class="card-desc">
+            Keys are generated entirely inside your browser using native WebCrypto CSPRNG entropy. Nothing is ever saved to disk or transmitted.
+          </p>
+        </div>
+
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="keygen-name" class="field-label">Name</label>
+            <input id="keygen-name" type="text" autocomplete="off" placeholder="e.g., Jane Doe">
+          </div>
+          <div class="form-field">
+            <label for="keygen-email" class="field-label">Email</label>
+            <input id="keygen-email" type="email" autocomplete="off" placeholder="e.g., jane@example.com">
+          </div>
+          <div class="form-field">
+            <label for="keygen-type" class="field-label">Key Algorithm</label>
+            <select id="keygen-type">
+              <option value="ecc-curve25519" selected>ECC Curve25519 / Ed25519 (Recommended — Fast &amp; GnuPG Compatible)</option>
+              <option value="rsa-4096">RSA 4096-bit (Maximum Legacy Compatibility)</option>
+              <option value="rsa-2048">RSA 2048-bit (Faster Legacy)</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="keygen-passphrase" class="field-label">Passphrase (strongly recommended)</label>
+            <div class="input-group">
+              <input id="keygen-passphrase" type="password" autocomplete="new-password" placeholder="Strong passphrase to lock private key...">
+              <button id="btn-toggle-keygen-pass" type="button" class="btn btn-ghost btn-sm">Show</button>
+            </div>
+          </div>
+          <div class="form-field form-field-wide">
+            <label for="keygen-passphrase-confirm" class="field-label">Confirm Passphrase</label>
+            <input id="keygen-passphrase-confirm" type="password" autocomplete="new-password" placeholder="Repeat passphrase...">
+          </div>
+        </div>
+
+        <div class="action-bar">
+          <button id="btn-keygen-run" type="button" class="btn btn-primary">Generate Offline Keypair</button>
+        </div>
+
+        <div id="keygen-status" class="status-banner hidden" role="status" aria-live="polite"></div>
+
+        <div id="keygen-results" class="keygen-results hidden">
+          <div class="action-bar">
+            <button id="btn-load-generated-keyring" type="button" class="btn btn-accent">Load Private Key into Active Keyring &rarr;</button>
+          </div>
+
+          <div class="panel-section">
+            <div class="field-header">
+              <label for="keygen-public-out" class="field-label">Public Key (Safe to Share)</label>
+              <div class="field-tools">
+                <button id="btn-copy-gen-public" type="button" class="btn btn-secondary btn-xs">Copy</button>
+                <button id="btn-download-gen-public" type="button" class="btn btn-ghost btn-xs">Download .asc</button>
+              </div>
+            </div>
+            <textarea id="keygen-public-out" class="code-area" rows="6" readonly spellcheck="false"></textarea>
+          </div>
+
+          <div class="panel-section">
+            <div class="field-header">
+              <label for="keygen-private-out" class="field-label">Private Key (Keep Secret &amp; Back Up Offline)</label>
+              <div class="field-tools">
+                <button id="btn-copy-gen-private" type="button" class="btn btn-secondary btn-xs">Copy</button>
+                <button id="btn-download-gen-private" type="button" class="btn btn-ghost btn-xs">Download .asc</button>
+              </div>
+            </div>
+            <textarea id="keygen-private-out" class="code-area" rows="6" readonly spellcheck="false"></textarea>
+          </div>
+
+          <div class="panel-section">
+            <div class="field-header">
+              <label for="keygen-revocation-out" class="field-label">Revocation Certificate (Store Safely Offline)</label>
+              <div class="field-tools">
+                <button id="btn-copy-gen-revocation" type="button" class="btn btn-secondary btn-xs">Copy</button>
+                <button id="btn-download-gen-revocation" type="button" class="btn btn-ghost btn-xs">Download .asc</button>
+              </div>
+            </div>
+            <textarea id="keygen-revocation-out" class="code-area" rows="4" readonly spellcheck="false"></textarea>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Powered locally by OpenPGP.js v6.3.3 (LGPL-3.0) + Browser WebCrypto API.</span>
+    <span>Security tip: For maximum isolation, open this file in an incognito/private window with browser extensions disabled and Wi-Fi off.</span>
+  </footer>
+
+  <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="./vendor/openpgp.min.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
